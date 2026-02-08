@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>投資管理カレンダー</title>
+
+<link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.js"></script>
+
+<style>
+body{
+  font-family:sans-serif;
+  margin:30px;
+  background:#f4f4f4;
+}
+
+h1{text-align:center;}
+
+.top-summary, .bottom-summary{
+  max-width:750px;
+  margin:15px auto;
+  background:white;
+  padding:15px;
+  border-radius:10px;
+  text-align:center;
+  font-size:18px;
+  line-height:1.8;
+}
+
+.bottom-summary{
+  display:flex;
+  justify-content:space-between;
+}
+
+.summary-box{
+  width:48%;
+  text-align:center;
+}
+
+#calendar{
+  max-width:750px;
+  margin:0 auto;
+  background:white;
+  padding:10px;
+  border-radius:10px;
+}
+
+#modal{
+  display:none;
+  position:fixed;
+  inset:0;
+  background:rgba(0,0,0,0.6);
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  z-index:9999;
+}
+
+.modal-box{
+  background:white;
+  padding:25px;
+  border-radius:10px;
+  width:300px;
+  text-align:center;
+}
+
+input{
+  width:90%;
+  padding:8px;
+  font-size:16px;
+  margin:10px 0;
+}
+
+button{
+  padding:6px 15px;
+  margin:5px;
+}
+</style>
+</head>
+
+<body>
+
+<h1>投資管理カレンダー</h1>
+
+<div class="top-summary">
+  <div id="monthProfit"></div>
+  <div id="yearProfit"></div>
+</div>
+
+<div id="calendar"></div>
+
+<div class="bottom-summary">
+  <div class="summary-box" id="monthSummary"></div>
+  <div class="summary-box" id="yearSummary"></div>
+</div>
+
+<div id="modal">
+  <div class="modal-box">
+    <h3 id="modalDate"></h3>
+    <input type="text" id="profitInput" placeholder="税引前損益を入力">
+    <br>
+    <button onclick="saveProfit()">保存</button>
+    <button onclick="closeModal()">キャンセル</button>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function(){
+
+// ★ localStorageから読み込み
+let dataStore = JSON.parse(localStorage.getItem("investmentData")) || {};
+
+let selectedDate="";
+let calendar;
+
+function formatNumber(num){
+  return Math.floor(num).toLocaleString();
+}
+
+// ★ 保存関数
+function saveToLocal(){
+  localStorage.setItem("investmentData", JSON.stringify(dataStore));
+}
+
+function updateSummaries(){
+
+  const viewDate = calendar.getDate();
+  const currentYear = viewDate.getFullYear();
+  const currentMonth = viewDate.getMonth() + 1;
+
+  let monthProfit=0;
+  let yearProfit=0;
+
+  for(let date in dataStore){
+    let d=new Date(date);
+    let y=d.getFullYear();
+    let m=d.getMonth()+1;
+
+    if(y === currentYear){
+      yearProfit += dataStore[date];
+      if(m === currentMonth){
+        monthProfit += dataStore[date];
+      }
+    }
+  }
+
+  let yearTax = yearProfit > 0 ? yearProfit * 0.20315 : 0;
+  let yearAfter = yearProfit - yearTax;
+
+  let monthTax = yearProfit > 0 ? monthProfit * 0.20315 : 0;
+  let monthAfter = monthProfit - monthTax;
+
+  document.getElementById("monthProfit").innerHTML =
+    "【"+currentYear+"年"+currentMonth+"月】実現損益: "+
+    formatNumber(monthProfit)+"円";
+
+  document.getElementById("yearProfit").innerHTML =
+    "【"+currentYear+"年】実現損益: "+
+    formatNumber(yearProfit)+"円";
+
+  document.getElementById("monthSummary").innerHTML =
+    "【月】<br>" +
+    "手取り: " + formatNumber(monthAfter) + "円<br>" +
+    "税額: " + formatNumber(monthTax) + "円";
+
+  document.getElementById("yearSummary").innerHTML =
+    "【年】<br>" +
+    "手取り: " + formatNumber(yearAfter) + "円<br>" +
+    "税額: " + formatNumber(yearTax) + "円";
+}
+
+// カレンダー生成
+calendar = new FullCalendar.Calendar(
+  document.getElementById('calendar'),
+{
+  initialView:'dayGridMonth',
+  locale:'ja',
+
+  datesSet:function(){
+    updateSummaries();
+  },
+
+  dateClick:function(info){
+    selectedDate = info.dateStr;
+    document.getElementById("modalDate").innerText = selectedDate;
+
+    if(dataStore[selectedDate] !== undefined){
+      document.getElementById("profitInput").value =
+        formatNumber(dataStore[selectedDate]);
+    }else{
+      document.getElementById("profitInput").value="";
+    }
+
+    document.getElementById("modal").style.display="flex";
+  }
+});
+
+calendar.render();
+
+// ★ 既存データを再描画
+for(let date in dataStore){
+  calendar.addEvent({
+    title:"税引前: "+formatNumber(dataStore[date])+"円",
+    start:date,
+    color:dataStore[date]>=0?"green":"red"
+  });
+}
+
+updateSummaries();
+
+window.closeModal=function(){
+  document.getElementById("modal").style.display="none";
+}
+
+window.saveProfit=function(){
+
+  let raw = document.getElementById("profitInput").value.replace(/,/g,'');
+  let profit = Number(raw);
+
+  if(isNaN(profit)){
+    alert("正しい数字を入力してください");
+    return;
+  }
+
+  dataStore[selectedDate] = profit;
+
+  // ★ 保存
+  saveToLocal();
+
+  let existing = calendar.getEvents().find(e=>e.startStr===selectedDate);
+  if(existing) existing.remove();
+
+  calendar.addEvent({
+    title:"税引前: "+formatNumber(profit)+"円",
+    start:selectedDate,
+    color:profit>=0?"green":"red"
+  });
+
+  updateSummaries();
+  closeModal();
+}
+
+});
+</script>
+
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
